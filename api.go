@@ -96,6 +96,9 @@ func registerAPI(mux *http.ServeMux, m *Manager) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
+		streamClients.Add(1)
+		streamEver.Store(true)
+		defer streamClients.Add(-1)
 		tk := time.NewTicker(50 * time.Millisecond)
 		defer tk.Stop()
 		for {

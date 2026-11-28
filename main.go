@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -73,11 +74,9 @@ func openAppWindow(url string) bool {
 		if err := cmd.Start(); err != nil {
 			continue
 		}
-		go func() {
-			_ = cmd.Wait()
-			fmt.Println("地面站窗口已关闭，正在收尾遥测日志…")
-			shutdown(0)
-		}()
+		// 不再用 cmd.Wait 判断窗口关闭：Windows 上 Edge 的启动进程常常马上退出，把窗口交给已有的后台进程，
+		// 程序会误以为窗口关了而退出（2026-11-28 用户实测“127.0.0.1 拒绝连接”）。改由 watchWindow 看网页连接。
+		go func() { _ = cmd.Wait() }()
 		return true
 	}
 	return false
@@ -152,6 +151,7 @@ func main() {
 	fmt.Printf("甜源创新无人系统地面站 已启动: %s\n数据目录: %s\n关闭这个窗口即退出。\n", url, dataDir())
 	if !*noBrowser {
 		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
+		go watchWindow()
 	}
 	log.Fatal(http.Serve(ln, mux))
 }
@@ -176,4 +176,24 @@ func shutdown(code int) {
 		}
 	}
 	os.Exit(code)
+}
+
+// 网页的实时数据连接（/api/stream）计数。窗口打开过、之后所有连接断开超过 15 s，就认为窗口关了。
+var streamClients atomic.Int32
+var streamEver atomic.Bool
+
+func watchWindow() {
+	var since time.Time
+	for range time.Tick(time.Second) {
+		if !streamEver.Load() || streamClients.Load() > 0 {
+			since = time.Time{}
+			continue
+		}
+		if since.IsZero() {
+			since = time.Now()
+		} else if time.Since(since) > 15*time.Second {
+			fmt.Println("地面站窗口已关闭，正在收尾遥测日志…")
+			shutdown(0)
+		}
+	}
 }
