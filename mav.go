@@ -125,9 +125,17 @@ func (m *Manager) RemoveLink(id int) {
 	m.mu.Unlock()
 	if l != nil {
 		l.closed = true
-		l.node.Close()
-		l.rec.Close()
+		l.rec.Close() // 先收尾日志
 		KickSync()
+		// 串口被拔掉后，Windows 上关闭串口可能一直等下去（用户反馈“串口断开就关不掉了”）。
+		// 放到后台关，最多等 3 秒，网页请求立即返回。
+		done := make(chan struct{})
+		go func() { l.node.Close(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			log.Printf("关闭 %s 超时，放到后台继续", l.Desc)
+		}
 	}
 }
 

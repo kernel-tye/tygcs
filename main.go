@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -135,7 +136,12 @@ func main() {
 	startSync(*upload && len(syncServers) > 0 && uploadToken != "")
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sigs; fmt.Println("收到退出信号，正在收尾遥测日志…"); shutdown(0) }()
+	go func() {
+		<-sigs
+		fmt.Println("收到退出信号，正在收尾遥测日志…（再关一次立即退出）")
+		go func() { <-sigs; os.Exit(0) }()
+		shutdown(0)
+	}()
 	sub, _ := fs.Sub(webFS, "web")
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -157,9 +163,14 @@ func main() {
 }
 
 var theMgr *Manager
+var shutOnce sync.Once
 
 // shutdown：收尾所有遥测日志（.part 改成 .tlog），能连上 T5820 就再传一次（最多 30 s），然后退出。
 func shutdown(code int) {
+	shutOnce.Do(func() {
+		// 无论如何 20 秒后强制退出：串口卡住或上传太慢都不能让程序关不掉
+		time.AfterFunc(20*time.Second, func() { fmt.Println("收尾超时，强制退出。"); os.Exit(code) })
+	})
 	if theMgr != nil {
 		theMgr.CloseAllTlogs()
 	}
@@ -171,7 +182,7 @@ func shutdown(code int) {
 		go func() { syncOnce(); close(done) }()
 		select {
 		case <-done:
-		case <-time.After(30 * time.Second):
+		case <-time.After(15 * time.Second):
 			fmt.Println("上传超时，剩下的下次启动再传。")
 		}
 	}
