@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>甜源创新无人系统地面站</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">甜源创新无人系统地面站</div>
+  <div class="conn">
+    <select id="port" title="串口"></select>
+    <button id="portRefresh" title="刷新串口列表">↻</button>
+    <select id="baud">
+      <option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="v1"> MAVLink1</label>
+    <button id="connSerial" class="primary">连接串口</button>
+    <span class="sep"></span>
+    <input id="udpAddr" value="0.0.0.0:14550" size="14" title="UDP 监听地址">
+    <button id="connUdp">监听 UDP</button>
+  </div>
+  <div class="links" id="links"></div>
+  <div class="veh">
+    飞机 <select id="vehSel"></select>
+  </div>
+  <div class="veh" title="单节电压连续 3 秒低于阈值就报警（滴滴 + 语音）。第一次要先点一下页面才能出声。">
+    <button id="sndBtn">🔊 声音</button>
+    低压 <input id="sndWarn" size="3" style="width:46px"> / 严重 <input id="sndCrit" size="3" style="width:46px"> V/节
+  </div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="fly" class="on">飞行</button>
+  <button data-tab="tune">调参</button>
+  <button data-tab="params">全部参数</button>
+  <button data-tab="raw">MAVLink 原始数据</button>
+  <button data-tab="console">控制台</button>
+  <button data-tab="msgs">消息</button>
+  <button data-tab="fleet">多机</button>
+</nav>
+
+<div class="annun" id="annun"></div>
+<main>
+  <section id="tab-fly" class="tab on">
+    <div class="tiles">
+      <div class="tile t-pfd pfdwrap"><canvas id="pfd"></canvas></div>
+      <div class="tile t-big card chart">
+        <div class="chead">
+          <h3>水平轨迹（俯视）</h3>
+          <span class="lg"><i style="background:#ff5a4f"></i>飞机轨迹（EKF 估计）</span>
+          <span class="lg"><i style="background:#3ee05a"></i>光流轨迹（光流 × 测距积分）</span>
+          <button id="trackReset" title="清掉轨迹，光流起点对到飞机当前位置">清空</button>
+        </div>
+        <div class="cbody"><canvas id="trackCv"></canvas><div class="cinfo" id="trackInfo"></div></div>
+      </div>
+      <div class="tile t-34 cvtile"><canvas id="cmpCv"></canvas></div>
+      <div class="tile t-34 cvtile"><canvas id="batCv"></canvas></div>
+      <div class="tile t-43 cvtile"><canvas id="motCv"></canvas></div>
+      <div id="flySide" class="contents"></div>
+    </div>
+  </section>
+
+  <section id="tab-tune" class="tab">
+    <div class="toolbar">
+      <span class="muted">改参数前会检查未解锁、备份旧值，写入后读回核对。每次只改一项，试飞对比。</span>
+      <button id="tuneReload">重新读取</button>
+      <button id="snapshot">全部参数存档</button>
+    </div>
+    <div id="tuneGroups" class="groups"></div>
+    <pre id="tuneLog" class="log"></pre>
+  </section>
+
+  <section id="tab-params" class="tab">
+    <div class="toolbar">
+      <input id="pFilter" placeholder="搜索参数名，例如 MPC_XY" size="30">
+      <span id="pCount" class="muted"></span>
+      <button id="pRefresh">从飞控重新读取全部</button>
+    </div>
+    <div class="tablewrap"><table id="pTable"><thead><tr><th>参数</th><th>当前值</th><th>新值</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="tab-raw" class="tab raw">
+    <div class="rawlist">
+      <input id="rawFilter" placeholder="过滤消息名">
+      <table id="rawTable"><thead><tr><th>sys</th><th>comp</th><th>消息</th><th>Hz</th><th>计数</th></tr></thead><tbody></tbody></table>
+    </div>
+    <pre id="rawDetail" class="rawdetail">点左边一条消息查看字段</pre>
+  </section>
+
+  <section id="tab-console" class="tab">
+    <div class="toolbar">
+      <input id="shCmd" placeholder="nsh 命令，例如 param show MAV_TYPE" size="50">
+      <button id="shRun" class="primary">执行</button>
+      <button class="shq" data-cmd="ver all">ver all</button>
+      <button class="shq" data-cmd="param status">param status</button>
+      <button class="shq" data-cmd="dmesg">dmesg</button>
+      <button class="shq" data-cmd="commander check">commander check</button>
+      <button class="shq" data-cmd="ekf2 status">ekf2 status</button>
+      <button id="reboot" class="danger">重启飞控</button>
+    </div>
+    <pre id="shOut" class="log tall"></pre>
+  </section>
+
+  <section id="tab-msgs" class="tab">
+    <pre id="msgList" class="log tall"></pre>
+  </section>
+
+  <section id="tab-fleet" class="tab">
+    <p class="muted">多机预留：所有已连接飞机按 sysid 列出。编队算法以后接在后端 <code>FleetController</code> 接口上，目前<b>不发送任何控制指令</b>。多机要求每架 <code>MAV_SYS_ID</code> 不同。</p>
+    <table id="fleetTable"><thead><tr><th>sysid</th><th>链路</th><th>模式</th><th>解锁</th><th>x</th><th>y</th><th>高度</th><th>电压</th><th>心跳</th></tr></thead><tbody></tbody></table>
+  </section>
+</main>
+<div id="mini" class="mini">
+  <div class="minihead"><span>姿态（其他页面也显示，防止调参时漏看）</span><button id="miniToggle" title="收起/展开">—</button></div>
+  <div class="minibody"><canvas id="miniPfd"></canvas></div>
+</div>
+<script src="pfd.js"></script>
+<script src="track.js"></script>
+<script src="gauges.js"></script>
+<script src="audio.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

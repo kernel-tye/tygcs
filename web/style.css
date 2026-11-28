@@ -1,0 +1,112 @@
+:root {
+  --bg: #0f1216; --panel: #181c22; --line: #2a3038; --text: #e6e9ee; --muted: #8b95a1;
+  --accent: #3b8eea; --ok: #3ee05a; --warn: #ffb020; --bad: #ff5a4f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 14px/1.4 "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+header { display: flex; align-items: center; gap: 14px; padding: 6px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 17px; letter-spacing: 1px; white-space: nowrap; }
+.conn, .veh, .links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.links .lk { background: #232931; border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; font-size: 12px; }
+.links .lk b { color: var(--ok); font-weight: 400; }
+.sep { width: 1px; height: 20px; background: var(--line); }
+select, input, button { background: #232931; color: var(--text); border: 1px solid #39414c; border-radius: 4px;
+  padding: 4px 8px; font: inherit; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: #1d4f86; border-color: #2c6db3; }
+button.danger { background: #5a1f1f; border-color: #8a3030; }
+.chk { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+nav { display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+nav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--muted); }
+nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+main { flex: 1; min-height: 0; position: relative; }
+.tab { display: none; position: absolute; inset: 0; padding: 10px 12px; overflow: auto; }
+.tab.on { display: block; }
+/* 飞行页：固定大小的磁贴，窗口变宽变窄只是重新排列，不拉伸。
+   单元格 140×50，间距 8（n 格高 = 58n−8 px）。卡片 2 宽 × 4 高，内容少的 .s3 为 3 高、.s2 为 2 高；
+   姿态仪 3×6（436×340），轨迹图 4×8（584×456）。 */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, 140px); grid-auto-rows: 50px; gap: 8px;
+  grid-auto-flow: row dense; justify-content: start; align-content: start; }
+.contents { display: contents; }
+/* 警告灯板：EKF 状态一行灯，灯宽固定，窗口窄了就换行 */
+.annun { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+/* 非飞行页右下角的小姿态仪 */
+.mini { position: fixed; right: 14px; bottom: 14px; width: 324px; z-index: 50; background: var(--panel);
+  border: 1px solid #4a5360; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,0.6); display: none; }
+.mini.show { display: block; }
+.minihead { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 8px; font-size: 11px; color: var(--muted); }
+.minihead button { padding: 0 8px; line-height: 1.2; }
+.minibody { width: 320px; height: 240px; margin: 0 2px 2px; background: #000; border-radius: 4px; display: flex; align-items: center; justify-content: center; }
+.mini.fold .minibody { display: none; }
+.mini.armed { border-color: var(--bad); box-shadow: 0 0 0 2px rgba(255,90,79,0.5), 0 4px 18px rgba(0,0,0,0.6); }
+.lamp { width: 74px; height: 20px; display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 11px; line-height: 1; white-space: nowrap; border-radius: 3px; border: 1px solid #2a3038; background: #14181d; color: #4a525c; }
+.lamp.g { background: #10301a; border-color: #2c7a3e; color: #5df07a; }
+.lamp.a { background: #3a2a08; border-color: #a8740f; color: #ffc24a; }
+.lamp.r { background: #3d1210; border-color: #b0302a; color: #ff7a70; }
+.lamp.lbl { width: auto; padding: 0 8px; border: none; background: none; color: var(--muted); }
+.tile, .tiles .card { margin: 0; overflow: auto; grid-column: span 2; grid-row: span 4; }
+.tiles .card.s3 { grid-row: span 3; }
+.tiles .card.s2 { grid-row: span 2; }
+.tiles .t-pfd { grid-column: span 3; grid-row: span 6; }
+.tiles .t-big { grid-column: span 4; grid-row: span 8; }
+.tiles .t-34 { grid-column: span 3; grid-row: span 4; }
+.tiles .t-43 { grid-column: span 4; grid-row: span 3; }
+.cvtile { position: relative; border: 1px solid var(--line); border-radius: 6px; background: #0a0c0f; overflow: hidden; }
+.cvtile canvas { position: absolute; left: 0; top: 0; }
+.cinfo { position: absolute; left: 8px; top: 6px; font-size: 12px; color: var(--muted); background: rgba(10,12,15,0.8); padding: 1px 4px; border-radius: 3px; pointer-events: none; }
+.pfdwrap { display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; }
+.tiles .chart { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.chead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
+.chead h3 { margin: 0; color: var(--text); }
+.chead button { margin-left: auto; padding: 2px 10px; }
+.lg { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.lg i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }
+.cbody { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 4px; }
+.cbody canvas { position: absolute; left: 0; top: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.card h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 400; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.tag { display: inline-block; padding: 0 6px; margin: 2px; border-radius: 3px; background: #1f3a24; color: var(--ok); font-size: 12px; }
+.tag.off { background: #2a2f36; color: var(--muted); }
+.warn { color: var(--warn); } .bad { color: var(--bad); } .ok { color: var(--ok); }
+.muted { color: var(--muted); }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(500px, 1fr)); gap: 10px; }
+.grp table { width: 100%; border-collapse: collapse; }
+.grp td { padding: 3px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.grp td.d { white-space: normal; }
+.grp td.n { font-family: Consolas, monospace; font-size: 12px; }
+.grp td.d { color: var(--muted); font-size: 12px; }
+.grp td.v { text-align: right; font-variant-numeric: tabular-nums; width: 80px; }
+.grp input { width: 86px; text-align: right; }
+.grp button { padding: 2px 6px; }
+.changed { background: #3a3215 !important; }
+.log { background: #0a0c0f; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: 12px/1.45 Consolas, monospace;
+  white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 10px; }
+.log.tall { max-height: none; height: calc(100% - 60px); }
+#tab-msgs .log.tall { height: 100%; margin: 0; }
+.tablewrap { height: calc(100% - 50px); overflow: auto; }
+table { border-collapse: collapse; }
+#pTable { width: 100%; }
+#pTable td, #pTable th, #rawTable td, #rawTable th, #fleetTable td, #fleetTable th { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+#pTable td:first-child { font-family: Consolas, monospace; }
+#pTable input { width: 120px; }
+th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 400; }
+#tab-raw.on { display: flex; gap: 10px; }
+.rawlist { width: 440px; flex: none; overflow: auto; }
+.rawlist input { width: 100%; margin-bottom: 6px; }
+#rawTable { width: 100%; font-size: 12px; }
+#rawTable tr { cursor: pointer; }
+#rawTable tr.sel { background: #1d3550; }
+.rawdetail { flex: 1; margin: 0; background: #0a0c0f; border: 1px solid var(--line); border-radius: 6px; padding: 10px;
+  font: 13px/1.5 Consolas, monospace; overflow: auto; }
+code { background: #232931; padding: 0 4px; border-radius: 3px; }
+@media (max-width: 900px) {
+  .groups { grid-template-columns: 1fr; }
+}

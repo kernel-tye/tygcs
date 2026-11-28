@@ -1,0 +1,7 @@
+tygcs
+dist/
+tygcs_data/
+*.exe
+*.tlog
+*.ulg
+build.local
