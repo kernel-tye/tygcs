@@ -10,14 +10,16 @@
     const ctx = canvas.getContext('2d');
     const box = { w: 300, h: 300 };
     function resize() {
-      const r = canvas.parentElement.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      // 尺寸用 clientWidth（不受 CSS zoom 影响的布局尺寸），实际像素再乘缩放倍数，放大后不糊。
+      const r = { width: canvas.parentElement.clientWidth, height: canvas.parentElement.clientHeight };
+      const dpr = (window.devicePixelRatio || 1) * (parseFloat(document.documentElement.style.zoom) || 1);
       box.w = Math.max(100, r.width); box.h = Math.max(100, r.height);
       canvas.style.width = box.w + 'px'; canvas.style.height = box.h + 'px';
       canvas.width = Math.round(box.w * dpr); canvas.height = Math.round(box.h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     new ResizeObserver(resize).observe(canvas.parentElement);
+    window.addEventListener("resize", resize); // 界面缩放后要按新的像素比重画
     resize();
     return { ctx, box };
   }

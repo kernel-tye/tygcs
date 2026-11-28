@@ -358,6 +358,30 @@
   // 地址带 #tune 之类时直接打开那一页
   { const b = document.querySelector(`#tabs button[data-tab="${location.hash.slice(1)}"]`); if (b) b.click(); }
 
+  // ---------- 界面缩放 ----------
+  // 用 CSS zoom 放大整个页面（Edge/Chrome 支持）。不靠浏览器自带缩放：触屏和 --app 窗口里不好调。
+  const ZS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let zoom = parseFloat(localStorage.getItem('ui_zoom') || '1');
+  function applyZoom(z) {
+    zoom = Math.min(2, Math.max(0.5, z));
+    document.documentElement.style.zoom = zoom;
+    localStorage.setItem('ui_zoom', String(zoom));
+    $('#zVal').textContent = Math.round(zoom * 100) + '%';
+    window.dispatchEvent(new Event('resize'));
+  }
+  const zStep = (d) => { let i = ZS.findIndex((x) => x >= zoom - 1e-3); if (i < 0) i = ZS.length - 1; applyZoom(ZS[Math.min(ZS.length - 1, Math.max(0, i + d))]); };
+  $('#zIn').onclick = () => zStep(1);
+  $('#zOut').onclick = () => zStep(-1);
+  $('#zVal').ondblclick = () => applyZoom(1);
+  window.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey) return;
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); zStep(1); }
+    else if (e.key === '-') { e.preventDefault(); zStep(-1); }
+    else if (e.key === '0') { e.preventDefault(); applyZoom(1); }
+  });
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); zStep(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
+  applyZoom(zoom);
+
   Sound.bindUI();
   refreshPorts();
   connectStream();
