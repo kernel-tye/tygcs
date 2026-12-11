@@ -24,7 +24,15 @@ The user interface is in Chinese.
 - Telemetry logs: each link is recorded to a `.tlog` file (same format as QGC; QGC, MAVExplorer and pymavlink can open it) in `tygcs_data/tlogs/`.
 - Automatic upload: when the log server can be reached, files not yet uploaded (tlogs, parameter backups, change log) are sent once a minute. Without a connection they stay on the local disk and are sent later. When the window is closed, the current tlog is finished and one more upload is tried (up to 30 s).
 
-What it does not do: apart from writing parameters, rebooting (both only when disarmed) and requesting message rates, it sends no commands to the vehicle. `fleet.go` has an empty interface reserved for formation control later.
+- Single-vehicle control page: build a flight program from Blockly blocks (take off, hover, move, turn, land). The program runs in the Go backend; the web page only edits and displays it. Before running, a dry run checks the safety radius, altitude and speed. During the run it sends Offboard setpoints at 20 Hz, with velocity only in the horizontal direction. It aborts and switches to Position mode when position or attitude data stop, the vehicle leaves the safety circle, goes too high or too low, flies too fast, or the battery is low. A position or heading jump caused by an EKF reset or instance switch does not abort the run: the targets are shifted by the same amount, and only a fourth jump in one run aborts it. Any stick input from the RC transmitter hands control back to the pilot, and the program does not take it back. Each run is recorded in `tygcs_data/runs/`. On a real vehicle the ground station never arms; arm with the RC transmitter.
+- Firmware page:
+  - Flash firmware with the PX4 bootloader protocol, either the built-in image or a chosen `.px4` file. Needs a direct USB connection and a disarmed vehicle. All parameters are saved first, the flash is checked by CRC, and the link reconnects afterwards. A board ID mismatch is refused; for MicoAir H743 V2 hardware with a V3 bootloader, the page explains the case and asks for confirmation first.
+  - Parameter backup: read all parameters again and save them; files can be downloaded.
+  - Sync reference parameters: compare with the built-in parameters of a reference vehicle, list the differences, and write the ticked ones. Motor-related values (`CA_*`, PWM, DShot, hover thrust), per-vehicle calibration (`CAL_*`, level, voltage divider, RC channels) and identity (`MAV_SYS_ID` and similar) are never synced. A full backup is saved before writing, and every value is read back.
+  - The built-in firmware and reference parameters are `fw/firmware.px4` and `fw/ref_params.json`. They are embedded at build time and are not in the repository (see `fw/README.md`).
+- Automatic update: at start-up (before the window opens) and every 10 minutes while running, it asks the log server for a new version. A new version must carry an ed25519 signature (the public key is injected at build time; the private key stays on the publisher's computer), otherwise it is not installed. At start-up a new version is installed and started at once. While running, the annunciator only shows that a new version is ready, and it restarts when clicked. It will not restart while a vehicle is armed, a control program is running, or firmware flashing or parameter sync is in progress.
+
+Apart from single-vehicle control, writing parameters, rebooting and flashing firmware (the last three only when disarmed), and requesting message rates, it sends no other commands to the vehicle. `fleet.go` has an empty interface reserved for formation control later.
 
 ## Download and run
 
@@ -66,7 +74,7 @@ TOKEN=your-token
 SYNC=http://your-server:8767
 ```
 
-Then run `./build.sh`; the Windows and Linux builds go to `dist/`. Build the server with the same token, otherwise it rejects uploads. Without the script:
+Then run `./build.sh`; the Windows and Linux builds go to `dist/`. If an update signing key exists (default `~/.config/tygcs/update_ed25519`, created with `go run ./cmd/tysign -gen PATH`), the two builds in `dist/` get the build time and public key, a `.sig` file is written next to each, and these builds update themselves. Copy `dist/*` together with the `.sig` files to the server's dist directory to publish a new version. Build the server with the same token, otherwise it rejects uploads. Without the script:
 
 ```
 go build -o tygcs .                                                     # this computer

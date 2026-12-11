@@ -108,6 +108,8 @@ func main() {
 	dist := flag.String("dist", "dist", "服务端模式：下载页提供的文件目录")
 	store := flag.String("store", "uploads", "服务端模式：上传的日志存放目录")
 	logPass := flag.String("logpass", "123456", "服务端模式：日志列表页密码")
+	noUpdate := flag.Bool("noupdate", false, "不自动检查新版")
+	relaunched := flag.Bool("relaunched", false, "（内部用）自动更新后重启的进程")
 	flag.Parse()
 
 	if *serverMode {
@@ -133,6 +135,17 @@ func main() {
 			syncServers = append(syncServers, s)
 		}
 	}
+	if !*noUpdate && !*relaunched {
+		updateAtStartup() // 有新版会在这里换掉并重启，不会往下走
+	} else {
+		cleanOld()
+	}
+	if !*noUpdate && updEnabled() {
+		updSt.mu.Lock()
+		updSt.Enabled = true
+		updSt.mu.Unlock()
+		go updateLoop()
+	}
 	startSync(*upload && len(syncServers) > 0 && uploadToken != "")
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
@@ -148,6 +161,10 @@ func main() {
 	registerAPI(mux, mgr)
 
 	ln, err := net.Listen("tcp", *listen)
+	for i := 0; err != nil && *relaunched && i < 40; i++ { // 更新重启：旧进程刚退出，端口可能还占着
+		time.Sleep(250 * time.Millisecond)
+		ln, err = net.Listen("tcp", *listen)
+	}
 	if err != nil {
 		fmt.Printf("监听 %s 失败: %v\n可能已经有一个 tygcs 在运行。按回车退出。\n", *listen, err)
 		fmt.Scanln()
@@ -158,6 +175,12 @@ func main() {
 	if !*noBrowser {
 		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
 		go watchWindow()
+	} else if *relaunched {
+		streamEver.Store(true) // 网页还开着（会自己重新载入），按“窗口关了就退出”处理
+		go watchWindow()
+	}
+	if *relaunched {
+		mgr.restoreLinksAfterRelaunch()
 	}
 	log.Fatal(http.Serve(ln, mux))
 }

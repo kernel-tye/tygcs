@@ -140,6 +140,11 @@ type SetResult struct {
 
 // SetParam：未解锁才允许；先读当前值并备份到文件，再写入，最后读回核对。
 func (v *Vehicle) SetParam(name string, want float64) (SetResult, error) {
+	return v.setParam(name, want, true)
+}
+
+// setParam：backup=false 时不单独写备份文件（批量同步前已经整份存过）。
+func (v *Vehicle) setParam(name string, want float64, backup bool) (SetResult, error) {
 	r := SetResult{Name: name, Want: want}
 	if v.Armed() {
 		return r, fmt.Errorf("飞机已解锁，拒绝改参数")
@@ -151,13 +156,15 @@ func (v *Vehicle) SetParam(name string, want float64) (SetResult, error) {
 	r.Old = cur.Value
 	t := common.MAV_PARAM_TYPE(cur.Type)
 
-	stamp := time.Now().Format("20060102_150405")
-	bk := filepath.Join(dataDir(), "param_backups", fmt.Sprintf("sys%d_%s_%s.json", v.Sys, name, stamp))
-	b, _ := json.MarshalIndent(map[string]any{"sysid": v.Sys, "name": name, "old": cur.Value, "type": cur.Type, "want": want, "time": time.Now().Format(time.RFC3339)}, "", "  ")
-	if err := os.WriteFile(bk, b, 0o644); err != nil {
-		return r, fmt.Errorf("备份失败，未修改: %v", err)
+	if backup {
+		stamp := time.Now().Format("20060102_150405")
+		bk := filepath.Join(dataDir(), "param_backups", fmt.Sprintf("sys%d_%s_%s.json", v.Sys, name, stamp))
+		b, _ := json.MarshalIndent(map[string]any{"sysid": v.Sys, "name": name, "old": cur.Value, "type": cur.Type, "want": want, "time": time.Now().Format(time.RFC3339)}, "", "  ")
+		if err := os.WriteFile(bk, b, 0o644); err != nil {
+			return r, fmt.Errorf("备份失败，未修改: %v", err)
+		}
+		r.Backup = bk
 	}
-	r.Backup = bk
 
 	for try := 0; try < 3; try++ {
 		w := make(chan Param, 1)

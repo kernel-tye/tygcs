@@ -49,7 +49,9 @@
     return 10 * p;
   }
 
-  function draw(o, v) {
+  // ov（可选，单机控制页用）：path 预演路线 [[n,e]...]、origin 起点 [n,e]、boxR 安全半径、target 当前目标 [n,e]
+  function draw(o, v, ov) {
+    ov = ov || {};
     const { ctx, box } = o, W = box.w, H = box.h;
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#0a0c0f'; ctx.fillRect(0, 0, W, H);
@@ -58,6 +60,8 @@
     const take = (n, e) => { if (n < minN) minN = n; if (n > maxN) maxN = n; if (e < minE) minE = e; if (e > maxE) maxE = e; };
     st.ekf.forEach((p) => take(p[0], p[1])); st.flow.forEach((p) => take(p[0], p[1]));
     if (v && isFinite(v.x)) take(v.x, v.y);
+    if (ov.path) ov.path.forEach((p) => take(p[0], p[1]));
+    if (ov.origin && ov.boxR) { take(ov.origin[0] - ov.boxR, ov.origin[1] - ov.boxR); take(ov.origin[0] + ov.boxR, ov.origin[1] + ov.boxR); }
     if (!isFinite(minN)) { minN = -1; maxN = 1; minE = -1; maxE = 1; }
     const pad = 36;
     const cN = (minN + maxN) / 2, cE = (minE + maxE) / 2;
@@ -92,8 +96,23 @@
       for (let i = 1; i < arr.length; i++) ctx.lineTo(X(arr[i][1]), Y(arr[i][0]));
       ctx.stroke();
     };
-    line(st.flow, GREEN);
+    if (ov.origin && ov.boxR) { // 安全半径
+      ctx.strokeStyle = 'rgba(255,90,79,0.55)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]);
+      ctx.beginPath(); ctx.arc(X(ov.origin[1]), Y(ov.origin[0]), ov.boxR * k, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (ov.path && ov.path.length > 1) { // 预演路线
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(X(ov.path[0][1]), Y(ov.path[0][0]));
+      for (let i = 1; i < ov.path.length; i++) ctx.lineTo(X(ov.path[i][1]), Y(ov.path[i][0]));
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#ffd23f'; ov.path.forEach((p) => { ctx.beginPath(); ctx.arc(X(p[1]), Y(p[0]), 2.5, 0, 2 * Math.PI); ctx.fill(); });
+    }
+    if (!ov.path) line(st.flow, GREEN);
     line(st.ekf, RED);
+    if (ov.target && isFinite(ov.target[0])) {
+      ctx.strokeStyle = '#4fc3ff'; ctx.lineWidth = 2; const tx = X(ov.target[1]), ty = Y(ov.target[0]);
+      ctx.beginPath(); ctx.moveTo(tx - 7, ty); ctx.lineTo(tx + 7, ty); ctx.moveTo(tx, ty - 7); ctx.lineTo(tx, ty + 7); ctx.stroke();
+    }
 
     // 光流当前点
     if (v && isFinite(v.flowX)) {

@@ -24,6 +24,8 @@
     curTab = b.dataset.tab;
     $$('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + curTab));
     if (curTab === 'tune' || curTab === 'params') loadParams();
+    if (curTab === 'ctl') Ctl.onShow();
+    if (curTab === 'fw') Fw.onShow();
   });
 
   // ---------- 连接 ----------
@@ -96,7 +98,10 @@
       safeDraw('compass', () => Gauges.compass(cmp, v));
       safeDraw('battery', () => Gauges.battery(bat, v));
       safeDraw('motors', () => Gauges.motors(mot, v));
-    } else if (!$('#mini').classList.contains('fold')) safeDraw('mini', () => PFD.draw(mini.ctx, v));
+    } else {
+      if (curTab === 'ctl') safeDraw('ctl', () => Ctl.draw(v));
+      if (curTab !== 'ctl' && !$('#mini').classList.contains('fold')) safeDraw('mini', () => PFD.draw(mini.ctx, v));
+    }
   }
 
   let lastSlow = 0;
@@ -105,8 +110,9 @@
     const v = cur();
     try { Sound.watch(v); } catch (e) { /* 声音出错不影响界面 */ }
     if (curTab !== 'fly') renderAnnun(v);
-    $('#mini').classList.toggle('show', curTab !== 'fly');
+    $('#mini').classList.toggle('show', curTab !== 'fly' && curTab !== 'ctl'); // 单机控制页右侧栏自己有姿态仪
     $('#mini').classList.toggle('armed', !!(v && v.armed));
+    if (curTab === 'ctl') { try { Ctl.slow(v, snap); } catch (e) { if (window.__drawErr.length < 20) window.__drawErr.push('ctl.slow: ' + (e && e.stack || e)); } }
     if (curTab === 'fly') {
       renderSide(v);
       const ti = Track.info(v);
@@ -186,8 +192,40 @@
       return `<div class="lamp g" style="width:110px" title="${tip('已连接 ' + y.server + '\n本次运行已上传 ' + y.done + ' 个文件，日志都已同步')}">T5820 已连接</div>`;
     return `<div class="lamp" style="width:110px" title="${tip(y.lastTry < 0 ? '还没开始尝试' : '连不上 T5820，' + Math.round(y.lastTry) + ' 秒前试过；日志先存在本机，连上后自动补传')}">T5820 未连接</div>`;
   }
+  // 自动更新：新版已下载时亮黄灯，点一下重启（后端会拒绝解锁中、单机控制中、刷固件中的重启）。
+  function updLamp() {
+    const u = snap.update;
+    if (!u || !u.enabled) return '';
+    if (u.ready) return `<div class="lamp a" style="width:150px;cursor:pointer" data-act="update" title="新版（${esc(u.newTime)}）已下载，点这里重启换成新版；连着的飞控会自动重连">新版已下载 点此重启</div>`;
+    return `<div class="lamp" style="width:150px" title="${esc('当前版本 ' + u.build + (u.checked ? '，' + u.checked + ' 检查过' : '') + (u.err ? '\n' + u.err : '，已是最新'))}">版本 ${esc(u.build)}</div>`;
+  }
+  $('#annun').addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-act="update"]')) return;
+    if (!confirm('重启换成新版？连着的飞控会自动重连，正在录的遥测日志会先收尾。')) return;
+    try { await api('POST', '/api/update/restart'); } catch (err) { alert(err.message); return; }
+    document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;font-size:20px;z-index:99">正在重启到新版…</div>');
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 1500));
+    for (;;) {
+      try { const r = await fetch('/api/state', { cache: 'no-store' }); if (r.ok) { location.reload(); return; } } catch (_) {}
+      if (Date.now() - t0 > 30000) { alert('30 秒没等到新版启动，请手动重新打开地面站'); return; }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  });
+  // 电池灯：颜色阈值和声音提醒共用（顶栏「低压 / 严重」，存在 localStorage）。
+  function batLamp(v) {
+    const st = 'style="width:190px"';
+    if (!v || !(v.batV > 0.5)) return `<div class="lamp" ${st}>电池 --</div>`;
+    if (v.batV <= 5) return `<div class="lamp" ${st} title="电压低于 5 V，按 USB 供电处理">电池 USB 供电</div>`;
+    const n = v.cells > 0 ? v.cells : 0, cell = n ? v.batV / n : 0;
+    const warn = parseFloat(localStorage.getItem('snd_warn') || '3.3'), crit = parseFloat(localStorage.getItem('snd_crit') || '3.1');
+    const c = !n ? '' : cell < crit ? 'r' : cell < warn ? 'a' : 'g';
+    const mah = v.batMah >= 0 ? `　已用 ${v.batMah.toFixed(0)}${v.batCap > 0 ? ' / ' + v.batCap.toFixed(0) : ''} mAh` : '';
+    return `<div class="lamp ${c}" ${st} title="单节低于 ${warn} V 黄、低于 ${crit} V 红（瞬时值，声音提醒用 3 s 平均）${mah}">`
+      + `电池 ${v.batV.toFixed(2)} V${n ? '　' + cell.toFixed(2) + '/节' : ''}　${(v.batA || 0).toFixed(1)} A</div>`;
+  }
   function renderAnnun(v) {
-    let h = '<div class="lamp lbl">EKF</div>';
+    let h = '<div class="lamp lbl">电池</div>' + batLamp(v) + '<div class="lamp lbl">EKF</div>';
     if (!v || v.estAge < 0) {
       h += LAMPS.map(([n]) => `<div class="lamp">${n}</div>`).join('');
     } else {
@@ -202,6 +240,7 @@
     }
     h += '<div class="lamp lbl">GPS</div>' + gpsLamps(v);
     h += syncLamp();
+    h += updLamp();
     if ($('#annun').dataset.h !== h) { $('#annun').innerHTML = h; $('#annun').dataset.h = h; }
   }
 
@@ -354,6 +393,8 @@
   };
 
   $('#trackReset').onclick = () => sel !== null && api('POST', `/api/v/${sel}/track/reset`).catch(() => {});
+
+  window.App = { snap: () => snap, sel: () => sel, cur, tab: () => curTab };
 
   // 地址带 #tune 之类时直接打开那一页
   { const b = document.querySelector(`#tabs button[data-tab="${location.hash.slice(1)}"]`); if (b) b.click(); }

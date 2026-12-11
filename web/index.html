@@ -27,7 +27,6 @@
   </div>
   <div class="veh" title="单节电压连续 3 秒低于阈值就报警（滴滴 + 语音）。第一次要先点一下页面才能出声。">
     <button id="sndBtn">🔊 声音</button>
-  </div>
     低压 <input id="sndWarn" size="3" style="width:46px"> / 严重 <input id="sndCrit" size="3" style="width:46px"> V/节
   </div>
   <div class="veh" title="界面缩放（Ctrl + 加号/减号/0，或 Ctrl + 滚轮）。双击百分比恢复 100%">
@@ -37,12 +36,14 @@
 
 <nav id="tabs">
   <button data-tab="fly" class="on">飞行</button>
+  <button data-tab="ctl">单机控制</button>
   <button data-tab="tune">调参</button>
   <button data-tab="params">全部参数</button>
   <button data-tab="raw">MAVLink 原始数据</button>
   <button data-tab="console">控制台</button>
   <button data-tab="msgs">消息</button>
   <button data-tab="fleet">多机</button>
+  <button data-tab="fw">固件</button>
 </nav>
 
 <div class="annun" id="annun"></div>
@@ -63,6 +64,60 @@
       <div class="tile t-34 cvtile"><canvas id="batCv"></canvas></div>
       <div class="tile t-43 cvtile"><canvas id="motCv"></canvas></div>
       <div id="flySide" class="contents"></div>
+    </div>
+  </section>
+
+  <section id="tab-ctl" class="tab">
+    <div class="ctlmain">
+      <div class="ctlleft">
+        <div class="toolbar ctlprog">
+          程序 <input id="progName" size="16">
+          <button id="progSave">保存</button>
+          <select id="progOpen"><option value="">打开…</option></select>
+          <select id="progEx"></select>
+          <button id="progNew">新建</button>
+          <span id="planInfo" class="muted"></span>
+        </div>
+        <div id="blocklyDiv"></div>
+        <div id="planErr" class="planerr"></div>
+      </div>
+      <div class="ctlright">
+        <div class="card chart ctltrack">
+          <div class="chead">
+            <h3>预演与轨迹（俯视）</h3>
+            <span class="lg"><i style="background:#ff5a4f"></i>EKF 轨迹</span>
+            <span class="lg"><i style="background:#ffd23f"></i>预演路线</span>
+            <span class="lg"><i style="background:#4fc3ff"></i>当前目标</span>
+          </div>
+          <div class="cbody"><canvas id="ctlTrackCv"></canvas><div class="cinfo" id="ctlTrackInfo"></div></div>
+        </div>
+        <div class="card ctlpfd"><div class="pfdwrap"><canvas id="ctlPfd"></canvas></div></div>
+        <div class="card"><h3>执行状态</h3><div id="ctlStatus"></div><div id="ctlEvents" class="evlog"></div></div>
+        <div class="card"><h3>起飞前检查（红灯必须修好才能开始，黄灯只提示）</h3><div id="ctlChecks"></div></div>
+        <details class="card" id="ctlCfg"><summary>安全设置（超出就中止并切位置模式）</summary>
+          <div class="cfgform">
+            <label>安全半径 m<input id="cfBoxR"></label><label>最高 m<input id="cfMaxAlt"></label><label>最低 m<input id="cfMinAlt"></label>
+            <label>最大水平速度 m/s<input id="cfVMax"></label><label>起飞高度 m<input id="cfTkoAlt"></label>
+            <label>开始电压 V/节<input id="cfCellStart"></label><label>中止电压 V/节<input id="cfCellAbort"></label>
+            <button id="cfgSave">保存设置</button>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:6px">固定规则：位置/姿态数据 0.5 s 没更新、心跳 3 s、位置跳变 &gt; 0.5 m、航向跳变 &gt; 15°、速度超过上限 0.7 m/s、模式被切走（遥控接管）都会立即结束。</div>
+        </details>
+      </div>
+    </div>
+    <div class="ctlbar">
+      <span id="ctlOwner"></span><button id="ctlLock">取得控制权</button>
+      <label class="chk" title="只对 UDP 连接生效：允许地面站解锁，跳过遥控相关检查。真机不要开。"><input type="checkbox" id="ctlSim"> 仿真模式</label>
+      <button id="simArm">仿真解锁</button><button id="simDisarm">仿真上锁</button>
+      <span class="sep"></span>
+      <button id="ctlTakeoff" class="primary">起飞</button>
+      <button id="ctlRun" class="primary">▶ 运行</button>
+      <button id="ctlPause">暂停</button>
+      <span id="ctlWhy" class="muted"></span>
+      <span id="ctlFlash"></span>
+      <span style="flex:1"></span>
+      <button id="ctlLand" class="danger">降落</button>
+      <button id="ctlStop" class="stopbtn">■ 停止</button>
     </div>
   </section>
 
@@ -115,15 +170,57 @@
     <p class="muted">多机预留：所有已连接飞机按 sysid 列出。编队算法以后接在后端 <code>FleetController</code> 接口上，目前<b>不发送任何控制指令</b>。多机要求每架 <code>MAV_SYS_ID</code> 不同。</p>
     <table id="fleetTable"><thead><tr><th>sysid</th><th>链路</th><th>模式</th><th>解锁</th><th>x</th><th>y</th><th>高度</th><th>电压</th><th>心跳</th></tr></thead><tbody></tbody></table>
   </section>
+  <section id="tab-fw" class="tab">
+    <div class="fwgrid">
+      <div class="card">
+        <h3>固件更新</h3>
+        <p class="muted">要求：USB 线直连飞控（数传不行）、未解锁、最好拆桨。刷的时候别拔线。参数存在 SD 卡上，刷固件不会丢；刷之前还会自动存一份。</p>
+        <table class="kv">
+          <tr><th>飞控当前固件</th><td id="fwCur">--</td><td><button id="fwCurBtn">读取</button></td></tr>
+          <tr><th>内置固件</th><td id="fwBuiltin">--</td><td><button id="fwFlashBuiltin" class="primary">刷写内置固件</button></td></tr>
+          <tr><th>其他固件文件</th><td><input type="file" id="fwFile" accept=".px4"><div id="fwUpInfo" class="muted"></div></td><td><button id="fwFlashUp">刷写这个文件</button></td></tr>
+        </table>
+        <label class="chk"><input type="checkbox" id="fwInBL"> 飞控已经停在 bootloader、地面站连不上它（例如上次刷到一半断了）</label>
+        <div id="fwForce" class="fwforce"></div>
+        <div class="bar"><div id="fwBar"></div></div>
+        <div id="fwPhase" class="muted"></div>
+        <pre id="fwLog" class="log"></pre>
+      </div>
+      <div class="card">
+        <h3>参数备份</h3>
+        <p class="muted">从飞控重新读一遍全部参数，存成一个文件（也会自动传到 T5820）。</p>
+        <button id="pbBackup" class="primary">备份全部参数</button> <span id="pbMsg" class="muted"></span>
+        <div id="pbList" class="pblist"></div>
+      </div>
+      <div class="card fwwide">
+        <h3>同步参考飞机的参数</h3>
+        <p class="muted" id="refInfo"></p>
+        <p class="muted">只列出和参考值不一样的。<b>电机</b>（电机位置/转向、电调协议、悬停油门）、<b>本机校准</b>（陀螺/加计/罗盘/水平、电压计、遥控器通道）、<b>身份</b>（MAV_SYS_ID 等）不同步，灰色显示。写之前会整份存档，写完逐项读回核对；改完要重启飞控。</p>
+        <div class="toolbar">
+          <button id="rdLoad">比对</button>
+          <button id="rdAll">全选</button><button id="rdNone">全不选</button>
+          <label class="chk"><input type="checkbox" id="rdShowEx"> 显示不同步的</label>
+          <button id="rdSync" class="primary">写入选中的参数</button>
+          <button id="rdReboot" class="danger">重启飞控</button>
+          <span id="rdMsg" class="muted"></span>
+        </div>
+        <div class="tablewrap"><table id="rdTable"><thead><tr><th></th><th>参数</th><th>这台飞机</th><th>参考值</th><th>说明</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
 </main>
 <div id="mini" class="mini">
   <div class="minihead"><span>姿态（其他页面也显示，防止调参时漏看）</span><button id="miniToggle" title="收起/展开">—</button></div>
   <div class="minibody"><canvas id="miniPfd"></canvas></div>
 </div>
+<script src="vendor/blockly/blockly_compressed.js"></script>
+<script src="vendor/blockly/en.js"></script>
 <script src="pfd.js"></script>
 <script src="track.js"></script>
 <script src="gauges.js"></script>
 <script src="audio.js"></script>
+<script src="ctl.js"></script>
+<script src="fw.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

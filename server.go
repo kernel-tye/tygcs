@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -58,7 +59,7 @@ func listDist(dir string) []distFile {
 	var out []distFile
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.HasSuffix(e.Name(), ".sig") {
 			continue
 		}
 		st, err := e.Info()
@@ -144,6 +145,23 @@ func runServer(listen, dist, store, logPass string) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "tygcs-server ok")
+	})
+	// 客户端自动更新：每个文件的 SHA-256、大小、修改时间（unix 秒）、签名（dist 里同名 .sig，由作者电脑上的 build.sh 生成）
+	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
+		type ent struct {
+			Name string `json:"name"`
+			Sha  string `json:"sha"`
+			Size int64  `json:"size"`
+			Mod  int64  `json:"mod"`
+			Sig  string `json:"sig"`
+		}
+		out := []ent{}
+		for _, f := range listDist(dist) {
+			sig, _ := os.ReadFile(filepath.Join(dist, f.Name+".sig"))
+			out = append(out, ent{f.Name, f.Sha, f.Size, f.Mod.Unix(), strings.TrimSpace(string(sig))})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		serverPage(w, "甜源创新无人系统地面站 下载")

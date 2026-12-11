@@ -59,6 +59,9 @@ func syncCandidates() []string {
 	}
 	add("tlogs", "*.tlog")
 	add("param_backups", "*.json")
+	add("runs", "*/run.json") // 单机控制的实验记录（录完才改名，所以不会传半截）
+	add("runs", "*/samples.csv")
+	add("programs", "*.json")
 	add("", "param_changes.log")
 	return out
 }

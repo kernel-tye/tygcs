@@ -214,4 +214,6 @@ func registerAPI(mux *http.ServeMux, m *Manager) {
 	})
 
 	registerFleetAPI(mux, m)
+	registerCtlAPI(mux, m)
+	registerFwAPI(mux, m)
 }

@@ -5,3 +5,5 @@ tygcs_data/
 *.tlog
 *.ulg
 build.local
+fw/*.px4
+fw/*.json

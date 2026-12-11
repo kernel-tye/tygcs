@@ -27,6 +27,7 @@ type Link struct {
 	ch     *gomavlib.Channel
 	closed bool
 	rec    *tlogRec // 遥测日志
+	req    LinkReq  // 打开时的参数（刷固件后按原样重连）
 }
 
 type Manager struct {
@@ -50,7 +51,7 @@ type LinkReq struct {
 
 func (m *Manager) AddLink(r LinkReq) (*Link, error) {
 	var ep gomavlib.EndpointConf
-	l := &Link{Kind: r.Kind}
+	l := &Link{Kind: r.Kind, req: r}
 	switch r.Kind {
 	case "serial":
 		if r.Device == "" {
@@ -291,6 +292,16 @@ type Vehicle struct {
 	msgCount int
 	rateT    time.Time
 
+	// 单机控制（ctl.go）要用的
+	posN, attN   int     // 当前 1 秒窗口里收到的条数
+	PosHz, AttHz float64 // 上一个窗口的实际频率
+	ThrSp        float64 // ATTITUDE_TARGET 的油门设定（0–1），降落收油时从这里起步
+	thrT         time.Time
+	LandedState  int // EXTENDED_SYS_STATE：1 地面、2 空中、3 起飞中、4 降落中，0 未知
+	landedT      time.Time
+	GroundZ      float64 // 解锁那一刻的 z（NED，向下为正），当作地面高度
+	groundSet    bool
+
 	texts []TextMsg
 
 	params        map[string]*Param
@@ -349,7 +360,8 @@ func (v *Vehicle) handle(msg message.Message) {
 	v.msgCount++
 	if dt := now.Sub(v.rateT).Seconds(); dt >= 1 {
 		v.msgRate = float64(v.msgCount) / dt
-		v.msgCount = 0
+		v.PosHz, v.AttHz = float64(v.posN)/dt, float64(v.attN)/dt
+		v.msgCount, v.posN, v.attN = 0, 0, 0
 		v.rateT = now
 	}
 	v.mu.Unlock()
@@ -363,6 +375,9 @@ func (v *Vehicle) handle(msg message.Message) {
 		v.BaseMode = uint8(m.BaseMode)
 		if !wasArmed && v.BaseMode&uint8(common.MAV_MODE_FLAG_SAFETY_ARMED) != 0 {
 			v.resetTrackLocked() // 每次解锁重新开始画轨迹
+			if !v.posT.IsZero() && now.Sub(v.posT) < time.Second {
+				v.GroundZ, v.groundSet = v.Z, true
+			}
 		}
 		v.CustomMode = m.CustomMode
 		v.SystemStatus = int(m.SystemStatus)
@@ -372,6 +387,7 @@ func (v *Vehicle) handle(msg message.Message) {
 		v.Roll, v.Pitch, v.Yaw = f64(m.Roll), f64(m.Pitch), f64(m.Yaw)
 		v.RollRate, v.PitchRate, v.YawRate = f64(m.Rollspeed), f64(m.Pitchspeed), f64(m.Yawspeed)
 		v.attT = now
+		v.attN++
 		v.integrateImuYaw(m.TimeBootMs)
 		v.mu.Unlock()
 	case *common.MessageVfrHud:
@@ -388,6 +404,7 @@ func (v *Vehicle) handle(msg message.Message) {
 		}
 		v.posT = now
 		v.cntPos++
+		v.posN++
 		v.mu.Unlock()
 	case *common.MessageSysStatus:
 		v.mu.Lock()
@@ -478,6 +495,12 @@ func (v *Vehicle) handle(msg message.Message) {
 	case *common.MessageHighresImu:
 		v.mu.Lock()
 		v.onHighresIMU(m, now)
+		v.mu.Unlock()
+	case *common.MessageAttitudeTarget:
+		v.ThrSp, v.thrT = float64(m.Thrust), now
+	case *common.MessageExtendedSysState:
+		v.mu.Lock()
+		v.LandedState, v.landedT = int(m.LandedState), now
 		v.mu.Unlock()
 	case *common.MessageStatustext:
 		v.addText(int(m.Severity), m.Text)
@@ -601,6 +624,7 @@ func (v *Vehicle) Snapshot() map[string]any {
 		"load": v.Load, "rate": math.Round(v.msgRate),
 		"paramCount": v.paramCount, "paramGot": len(v.paramByIndex), "paramFetching": v.paramFetching,
 		"texts": v.texts[from:], "textTotal": nTexts,
+		"posHz": math.Round(v.PosHz), "attHz": math.Round(v.AttHz), "landed": v.LandedState, "landedAge": age(v.landedT),
 	}
 }
 
@@ -621,7 +645,7 @@ func (m *Manager) Snapshot() map[string]any {
 	for _, v := range vs {
 		out = append(out, v.Snapshot())
 	}
-	return map[string]any{"links": links, "vehicles": out, "sync": syncSt.Snapshot()}
+	return map[string]any{"links": links, "vehicles": out, "sync": syncSt.Snapshot(), "ctl": theCtl.Snapshot(vs), "update": updSt.Snapshot()}
 }
 
 func paramOr(ps map[string]*Param, name string, def float64) float64 {
